@@ -180,6 +180,7 @@ label.f{display:flex;flex-direction:column;gap:5px;font-weight:500;font-size:.9r
 .entry-tabs{display:flex;flex-direction:column;gap:7px}
 .entry-tabs small{display:block;color:var(--muted);font-size:.76rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
 .entry-tab-group{display:flex;flex-wrap:wrap;gap:4px}
+.required-label{color:var(--red);font-size:.76rem;font-weight:600}
 .payroll-tag{display:inline-flex;align-items:center;gap:4px;margin-top:3px;padding:2px 7px;border-radius:999px;background:var(--green-soft);color:var(--green);font-size:.72rem;font-weight:600}
 
 /* tables */
@@ -257,6 +258,7 @@ tr.hl td:first-child{background:var(--surface2)}
 .acct.has-bg .ibtn:hover{background:rgba(255,255,255,.2);color:#fff}
 .acct.has-bg .em{border-top-color:rgba(255,255,255,.38)}
 .acct .tools{display:flex;gap:2px}
+.history-list{max-height:min(62vh,560px);overflow:auto}
 .bgprev{border-radius:14px;padding:16px;min-height:112px;display:flex;flex-direction:column;gap:3px;border:1px solid var(--line);background:var(--surface2);color:var(--ink)}
 .bgprev.has-bg{color:#fff;border-color:transparent}
 .bgprev .kind{color:inherit;opacity:.85}
@@ -286,6 +288,13 @@ tr.hl td:first-child{background:var(--surface2)}
 .dlg form{display:flex;flex-direction:column;gap:13px}
 .dlg .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:4px}
 .dlg .acts .sp{margin-right:auto}
+.dlg.success-dialog{width:min(360px,100%);text-align:center}
+.success-pop{display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 4px 2px}
+.success-mark{width:58px;height:58px;display:grid;place-items:center;border-radius:50%;background:var(--green-soft);color:var(--green);animation:success-pop .42s cubic-bezier(.2,.8,.2,1) both}
+.success-mark svg{width:30px;height:30px}
+.success-pop b{font-family:var(--display);font-size:1.15rem}
+.success-pop p{color:var(--muted);font-size:.92rem}
+.success-pop .btn{margin-top:5px}
 .em-row{display:grid;grid-template-columns:1fr 130px 34px;gap:6px;align-items:center}
 @media (max-width:560px){
   .top{padding-right:52px}
@@ -302,6 +311,7 @@ tr.hl td:first-child{background:var(--surface2)}
 @keyframes dialog-in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes scrim-in{from{opacity:0}to{opacity:1}}
 @keyframes entry-swap{from{opacity:.55;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+@keyframes success-pop{0%{opacity:0;transform:scale(.55) rotate(-12deg)}65%{opacity:1;transform:scale(1.12) rotate(4deg)}100%{transform:scale(1) rotate(0)}}
 @media (prefers-reduced-motion:no-preference){.view-enter{animation:view-in .24s ease both}.view-enter>.grid,.view-enter>section,.view-enter>.pagehead{animation:view-in .32s ease both}.bar i{transition:width .45s cubic-bezier(.2,.8,.2,1)}.card{transition:box-shadow .15s}.entry-swap{animation:entry-swap .18s ease both}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 </style>
@@ -653,7 +663,7 @@ function calcMonth(k){
   });
   return t;
 }
-function allTx(){return Object.keys(S.tx).map(function(id){var t=S.tx[id];return{id:id,account:t.account,toAccount:t.toAccount||'',type:t.type,amount:t.amount,date:t.date,note:t.note,bill:t.bill,payrollIncome:t.payrollIncome||''}})}
+function allTx(){return Object.keys(S.tx).map(function(id){var t=S.tx[id];return{id:id,account:t.account,toAccount:t.toAccount||'',type:t.type,amount:t.amount,date:t.date,note:t.note,bill:t.bill,payTo:t.payTo||'',payrollIncome:t.payrollIncome||''}})}
 function balanceAt(id,date){
   var a=S.accounts[id]; if(!a) return null;
   if(date&&date<a.asOf) return null;
@@ -679,8 +689,21 @@ function rulingTotal(){var r=S.settings.ruling;return r2(r.needs+r.wants+r.savin
 /* ---------- bill <-> bank sync ---------- */
 function syncBillTx(it){
   var tid='bill-'+it.id,a=it.account&&S.accounts[it.account];
-  if(it.paid&&a){setDoc('tx',tid,{account:it.account,type:it.group==='savings'?'deposit':'withdraw',amount:it.amount,date:it.paidOn||todayStr(),note:it.name,bill:it.id})}
+  if(it.paid&&a){setDoc('tx',tid,{account:it.account,type:it.group==='savings'?'deposit':'withdraw',amount:it.amount,date:it.paidOn||todayStr(),note:it.name,bill:it.id,payTo:it.group==='savings'?'':it.payTo||'cash'})}
   else if(S.tx[tid]){delDoc('tx',tid)}
+}
+function payToName(id){if(id==='cash')return'Cash';var a=id&&S.accounts[id];return a?a.name:id?'Deleted account':''}
+function txRow(t,accountId,editable){
+  var a=S.accounts[t.account],to=S.accounts[t.toAccount],incoming=t.type==='transfer'&&accountId&&t.toAccount===accountId;
+  var dep=t.type==='deposit'||incoming,transfer=t.type==='transfer';
+  var desc=t.note||(transfer?(incoming?'Transfer from '+(a?a.name:'deleted account'):'Transfer to '+(to?to.name:'deleted account')):dep?'Deposit':'Withdrawal');
+  var sub=incoming?'From '+(a?a.name:'Deleted account'):(a?a.name:'Deleted account');
+  if(transfer&&!incoming)sub+=' → '+(to?to.name:'Deleted account');
+  if(t.payTo)sub+=' · Pay to '+payToName(t.payTo);
+  if(t.payrollIncome)sub+=' · Payroll';
+  if(t.bill)sub+=' · from a bill';
+  return '<li><span class="d">'+shortDate(t.date)+'</span><span class="n">'+esc(desc)+'<small>'+esc(sub)+'</small></span><span class="m '+(dep?'pos':'neg')+'">'+(dep?'+':'−')+money(t.amount).replace('−','')+'</span>'
+    +(editable&&!t.bill&&!t.payrollIncome?'<button class="ibtn" data-act="edit-tx" data-id="'+t.id+'" aria-label="Edit transaction">'+ICON.edit+'</button>':'')+'</li>';
 }
 function syncPayrollTx(income,k){
   var tid='income-'+income.id;
@@ -842,7 +865,8 @@ function cutoffCard(k,c,i){
       +'<p><span>Planned '+money(g.planned)+'</span><span class="'+(g.available<0?'neg':'pos')+'">'+(g.available<0?'Over by '+money(-g.available):money(g.available)+' available')+'</span></p></div>';
     h+='<ul class="rows">'+g.items.map(function(it){
       var ac=it.account&&S.accounts[it.account];
-      return '<li><span class="n">'+esc(it.name)+(ac?'<small>'+(G.id==='savings'?'into ':'from ')+esc(ac.name)+'</small>':'')+'</span><span class="m">'+money(it.amount)+'</span>'
+      var details=G.id==='savings'?(ac?'into '+esc(ac.name):''):(ac?'from '+esc(ac.name)+' · ':'')+'to '+esc(payToName(it.payTo||'cash'));
+      return '<li><span class="n">'+esc(it.name)+(details?'<small>'+details+'</small>':'')+'</span><span class="m">'+money(it.amount)+'</span>'
         +'<button class="chip '+(it.paid?'paid':'unpaid')+'" data-act="toggle" data-k="'+k+'" data-id="'+it.id+'" aria-label="'+esc(it.name)+': '+(it.paid?'paid. Mark unpaid':'unpaid. Mark paid')+'">'+(it.paid?ICON.check+'Paid':ICON.clock+'Unpaid')+'</button>'
         +'<button class="ibtn" data-act="edit-item" data-k="'+k+'" data-id="'+it.id+'" data-group="'+G.id+'" aria-label="Edit '+esc(it.name)+'">'+ICON.edit+'</button></li>';
     }).join('')+'</ul>';
@@ -863,7 +887,7 @@ function pgBank(){
     var bgc=bgCss(a.bg);return '<article class="card acct'+(bgc?' has-bg':'')+'"'+(bgc?' style="'+bgc+'"':'')+'><div class="nm"><div><b>'+esc(a.name)+'</b><div class="kind">'+kindLabel(a.kind)+(a.inTotal?'':' · not in total')+'</div>'+(a.payroll?'<span class="payroll-tag">Payroll</span>':'')+'</div><div class="tools"><button class="ibtn" data-act="acct-bg" data-id="'+a.id+'" aria-label="Change card background for '+esc(a.name)+'">'+ICON.image+'</button><button class="ibtn" data-act="acct-edit" data-id="'+a.id+'" aria-label="Edit '+esc(a.name)+'">'+ICON.edit+'</button></div></div>'
       +'<div class="bal">'+money(b)+'</div>'
       +(em.length?'<ul class="em"><li><span>Yours</span><span class="num">'+money(own)+'</span></li>'+em.map(function(e){return '<li><span>'+esc(e.label)+'</span><span class="num">'+money(e.amount)+'</span></li>'}).join('')+'</ul>':'')
-      +'<div class="btns"><button class="btn sm" data-act="move" data-acct="'+a.id+'" data-mtype="deposit">'+ICON.plus+'Deposit</button><button class="btn sm" data-act="move" data-acct="'+a.id+'" data-mtype="withdraw">Withdraw</button><button class="btn sm" data-act="move" data-acct="'+a.id+'" data-mtype="transfer">Transfer</button></div></article>';
+      +'<div class="btns"><button class="btn sm" data-act="move" data-acct="'+a.id+'" data-mtype="deposit">'+ICON.plus+'Deposit</button><button class="btn sm" data-act="move" data-acct="'+a.id+'" data-mtype="withdraw">Withdraw</button><button class="btn sm" data-act="move" data-acct="'+a.id+'" data-mtype="transfer">Transfer</button><button class="btn sm" data-act="acct-transactions" data-id="'+a.id+'">Transactions</button></div></article>';
   }).join('')+'</div>';
   /* tracker */
   var months=[shiftYM(k,-2),shiftYM(k,-1),k,shiftYM(k,1)];
@@ -876,11 +900,16 @@ function pgBank(){
   charts.push({id:'ch-bank',fn:function(w){return lineChart(balanceSeries(),w)}});
   var txs=allTx().sort(function(a,b){return a.date<b.date?1:a.date>b.date?-1:0}).slice(0,20);
   html+='<section class="card"><div class="sec-h"><div><h2>Recent bank activity</h2><span class="sub">Deposits, withdrawals and transfers</span></div><button class="btn sm" data-act="move" data-acct="" data-mtype="deposit">'+ICON.plus+'Record</button></div>';
-  html+=txs.length?'<ul class="tx">'+txs.map(function(t){var a=S.accounts[t.account],to=S.accounts[t.toAccount];var dep=t.type==='deposit',transfer=t.type==='transfer';
-    return '<li><span class="d">'+shortDate(t.date)+'</span><span class="n">'+esc(t.note||(transfer?'Transfer to '+(to?to.name:'deleted account'):dep?'Deposit':'Withdrawal'))+'<small>'+esc(a?a.name:'Deleted account')+(transfer?' → '+esc(to?to.name:'Deleted account'):'')+(t.payrollIncome?' · Payroll':'')+(t.bill?' · from a bill':'')+'</small></span><span class="m '+(dep?'pos':'neg')+'">'+(dep?'+':'−')+money(t.amount).replace('−','')+'</span>'
-      +(t.bill||t.payrollIncome?'<span style="width:34px"></span>':'<button class="ibtn" data-act="edit-tx" data-id="'+t.id+'" aria-label="Edit transaction">'+ICON.edit+'</button>')+'</li>'}).join('')+'</ul>':'<div class="empty">No bank activity yet. Record a deposit, withdrawal or transfer here. Paying a bill from an account also appears here.</div>';
+  html+=txs.length?'<ul class="tx">'+txs.map(function(t){return txRow(t,'',true)}).join('')+'</ul>':'<div class="empty">No bank activity yet. Record a deposit, withdrawal or transfer here. Paying a bill from an account also appears here.</div>';
   html+='</section></div><p class="foot">Balances start from each account’s starting balance and date, then follow your deposits and withdrawals. '+storageNote()+'</p>';
   return html;
+}
+function openAccountTransactions(id){
+  var a=S.accounts[id];if(!a)return;
+  var txs=allTx().filter(function(t){return t.account===id||(t.type==='transfer'&&t.toAccount===id)}).sort(function(x,y){return x.date<y.date?1:x.date>y.date?-1:0});
+  var html=txs.length?'<ul class="tx history-list">'+txs.map(function(t){return txRow(t,id,false)}).join('')+'</ul>':'<div class="empty">No transactions recorded for '+esc(a.name)+' yet.</div>';
+  html+='<div class="acts"><button type="button" class="btn pri" data-act="close">Done</button></div>';
+  openModal('<p class="sub" style="margin-bottom:10px">All activity affecting '+esc(a.name)+'.</p>'+html,'Transactions · '+a.name);
 }
 
 /* ---------- Reports ---------- */
@@ -989,6 +1018,12 @@ function openModal(html,title,reuse){
   m.hidden=false;document.documentElement.style.overflow='hidden';
   var f=$('input:not([type=radio]):not([type=checkbox]),select',m);if(f)setTimeout(function(){f.focus()},30);
 }
+function showSuccess(message){
+  if(!$('#modal').hidden)closeModal();
+  openModal('<div class="success-pop"><span class="success-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7"/></svg></span><b>'+esc(message)+'</b><p>Your update has been saved.</p><button type="button" class="btn pri success-done" data-act="close">Done</button></div>','Add successful');
+  $('.dlg').classList.add('success-dialog');
+  setTimeout(function(){var b=$('.success-done');if(b)b.focus()},30);
+}
 function closeModal(){var m=$('#modal');m.hidden=true;m.innerHTML='';document.documentElement.style.overflow='';if(modalReturn&&document.body.contains(modalReturn))try{modalReturn.focus()}catch(e){}}
 document.addEventListener('keydown',function(e){
   var m=$('#modal');if(m.hidden)return;
@@ -999,6 +1034,10 @@ document.addEventListener('keydown',function(e){
 function opt(v,l,sel){return '<option value="'+esc(v)+'"'+(sel?' selected':'')+'>'+esc(l)+'</option>'}
 function cutOptions(sel){return S.settings.cutoffs.map(function(c){return opt(c.id,ordinal(c.day),c.id===sel)}).join('')}
 function acctOptions(sel,none){return (none?opt('',none,!sel):'')+acctList().map(function(a){return opt(a.id,a.name,a.id===sel)}).join('')}
+function payToOptions(sel){
+  var banks=acctList().filter(function(a){return a.kind!=='cash'});
+  return opt('cash','Cash',!sel||sel==='cash')+(banks.length?'<optgroup label="Banks and e-wallets">'+banks.map(function(a){return opt(a.id,a.name,a.id===sel)}).join('')+'</optgroup>':'');
+}
 function segHtml(name,items,sel,cls){return '<div class="seg '+(cls||'')+'" role="radiogroup">'+items.map(function(i){return '<label><input type="radio" name="'+name+'" value="'+i[0]+'"'+(i[0]===sel?' checked':'')+'><span>'+i[1]+'</span></label>'}).join('')+'</div>'}
 function amtField(id,val){return '<div class="amt"><span aria-hidden="true">₱</span><input id="'+id+'" inputmode="decimal" autocomplete="off" placeholder="0.00" value="'+esc(val==null?'':val)+'" aria-label="Amount in pesos"></div>'}
 function catList(g){return (S.settings.cats[g]||[]).map(function(n){return '<option value="'+esc(n)+'">'}).join('')}
@@ -1020,8 +1059,9 @@ function openEntry(o,reuse){
       +'<label class="f">Name or category<input class="in" id="f-name" list="cat-list" maxlength="60" autocomplete="off" placeholder="'+(type==='savings'?'e.g. Gala / Emergency':'e.g. Motor')+'" value="'+esc(it2?it2.name:'')+'"><datalist id="cat-list">'+catList(grp)+'</datalist></label>'
       +'<div class="row2"><label class="f">Amount'+amtField('f-amt',it2?it2.amount:'')+'</label><label class="f">Cutoff<select class="in" id="f-cut">'+cutOptions(cut)+'</select></label></div>'
       +'<div class="row2"><label class="f">Month<input class="in" id="f-month" type="month" value="'+k+'"></label><div class="f" style="display:flex;flex-direction:column;gap:5px"><b style="font-size:.9rem;font-weight:500">Status</b>'+segHtml('st',[['unpaid','Unpaid'],['paid',type==='savings'?'Done':'Paid']],it2?(it2.paid?'paid':'unpaid'):(type==='savings'?'paid':'unpaid'),'paid')+'</div></div>'
-      +'<label class="f">'+(type==='savings'?'Deposit into account (optional)':'Pay from account (optional)')+'<select class="in" id="f-acct">'+acctOptions(it2?it2.account:'','None')+'</select></label>'
-      +'<p class="sub" style="margin-top:-6px">When paid, the chosen account’s balance updates by itself.</p>';
+      +'<label class="f">'+(type==='savings'?'Deposit into account (optional)':'Pay from account <span class="required-label">Required</span>')+'<select class="in" id="f-acct"'+(type==='expense'?' required':'')+'>'+acctOptions(it2?it2.account:'',type==='savings'?'None':'Choose account')+'</select></label>'
+      +(type==='expense'?'<label class="f">Pay to<select class="in" id="f-payto">'+payToOptions(it2?it2.payTo:'cash')+'</select></label>':'')
+      +'<p class="sub" style="margin-top:-6px">'+(type==='savings'?'When marked done, the selected account receives this savings deposit.':'When paid, money is withdrawn from Pay from. Pay to is saved as a destination label.')+'</p>';
   }else if(type==='income'){
     var ie2=edit&&edit.inc,payAcct=acctList().filter(function(a){return a.payroll})[0];title=edit?'Edit income':'Add income';
     body='<div class="f" style="display:flex;flex-direction:column;gap:5px"><b style="font-size:.9rem;font-weight:500">Type</b>'+segHtml('kind',[['income','Salary / income'],['deduction','Tax / deduction']],ie2?ie2.kind:(o.kind||'income'))+'</div>'
@@ -1051,14 +1091,17 @@ function radio(name){var e=$('input[name="'+name+'"]:checked');return e?e.value:
 function submitEntry(){
   var c=entryCtx,type=c.type,edit=c.edit;
   if(type==='expense'||type==='savings'){
-    var grp=type==='savings'?'savings':radio('grp'),name=val('f-name').trim(),amt=parseAmount(val('f-amt')),mk=val('f-month'),cut=val('f-cut'),paid=radio('st')==='paid',acct=val('f-acct');
+    var grp=type==='savings'?'savings':radio('grp'),name=val('f-name').trim(),amt=parseAmount(val('f-amt')),mk=val('f-month'),cut=val('f-cut'),paid=radio('st')==='paid',acct=val('f-acct'),payTo=type==='expense'?val('f-payto'):'';
     if(!name) return formErr('Enter a name or category.','f-name');
     if(amt==null) return formErr('Enter an amount greater than zero, like 1500 or 1,500.50.','f-amt');
     if(!validYM(mk)) return formErr('Pick a month.','f-month');
-    var old=edit&&edit.it,it={id:old?old.id:uid(),name:name,amount:amt,group:grp,cutoff:cut,paid:paid,paidOn:paid?((old&&old.paid&&old.paidOn)||todayStr()):null,account:acct||''};
+    if(type==='expense'&&(!acct||!S.accounts[acct]))return formErr('Choose the account this expense is paid from.','f-acct');
+    if(type==='expense'&&payTo!=='cash'&&!S.accounts[payTo])return formErr('Choose where this expense was paid to.','f-payto');
+    var old=edit&&edit.it,it={id:old?old.id:uid(),name:name,amount:amt,group:grp,cutoff:cut,paid:paid,paidOn:paid?((old&&old.paid&&old.paidOn)||todayStr()):null,account:acct||'',payTo:payTo};
     if(old&&edit.k!==mk){var om=clone(getMonth(edit.k));om.items=om.items.filter(function(i){return i.id!==old.id});setDoc('months',edit.k,om)}
     var m=clone(getMonth(mk));var ix=m.items.findIndex(function(i){return i.id===it.id});if(ix>=0)m.items[ix]=it;else m.items.push(it);
-    setDoc('months',mk,m);syncBillTx(it);closeModal();toast(edit?'Saved':'Added '+name);
+    setDoc('months',mk,m);syncBillTx(it);
+    if(edit){closeModal();toast('Saved')}else showSuccess(type==='savings'?'Savings added successfully.':'Expense added successfully.');
     if(mk!==ui.month&&!edit){ui.month=mk;saveUi()}
   }else if(type==='income'){
     var nm=val('f-name').trim(),am=parseAmount(val('f-amt')),mk2=val('f-month'),ct=val('f-cut'),kd=radio('kind');
@@ -1068,7 +1111,8 @@ function submitEntry(){
     var oi=edit&&edit.inc,ni={id:oi?oi.id:uid(),label:nm,kind:kd,amount:am,cutoff:ct};
     if(oi&&edit.k!==mk2){var om2=clone(getMonth(edit.k));om2.income=om2.income.filter(function(i){return i.id!==oi.id});setDoc('months',edit.k,om2)}
     var m2=clone(getMonth(mk2));var ix2=m2.income.findIndex(function(i){return i.id===ni.id});if(ix2>=0)m2.income[ix2]=ni;else m2.income.push(ni);
-    setDoc('months',mk2,m2);syncPayrollTx(ni,mk2);closeModal();toast(edit?'Saved':'Added '+nm);
+    setDoc('months',mk2,m2);syncPayrollTx(ni,mk2);
+    if(edit){closeModal();toast('Saved')}else showSuccess('Income added successfully.');
   }else{
     var ac=val('f-acct'),to=val('f-to-acct'),mt=radio('mt'),amm=parseAmount(val('f-amt')),dt=val('f-date'),note=val('f-name').trim();
     if(!ac||!S.accounts[ac]) return formErr(mt==='transfer'?'Choose a source account.':'Choose an account.','f-acct');
@@ -1085,8 +1129,8 @@ function submitEntry(){
       else if(edit.tx.type==='transfer'&&edit.tx.toAccount===ac)cur-=edit.tx.amount;
     }
     if((mt==='withdraw'||mt==='transfer')&&amm>r2(cur)+0.004) return formErr('That is more than the '+money(cur)+' in '+a.name+'.','f-amt');
-    var id=edit?edit.tx.id:uid();setDoc('tx',id,{account:ac,toAccount:mt==='transfer'?to:'',type:mt,amount:amm,date:dt,note:note,bill:null});closeModal();
-    toast(edit?'Saved':mt==='transfer'?'Transfer recorded · '+a.name+' → '+S.accounts[to].name:(mt==='deposit'?'Deposit':'Withdrawal')+' recorded · '+a.name+' now '+money(balanceAt(ac)));
+    var id=edit?edit.tx.id:uid();setDoc('tx',id,{account:ac,toAccount:mt==='transfer'?to:'',type:mt,amount:amm,date:dt,note:note,bill:null});if(edit){closeModal();toast('Saved')}
+    else showSuccess(mt==='transfer'?'Transfer added successfully.':mt==='deposit'?'Deposit added successfully.':'Withdrawal added successfully.');
   }
 }
 function modalDelete(btn){
@@ -1126,7 +1170,7 @@ function submitAccount(){
   var payroll=$('#a-payroll').checked;
   if(payroll)Object.keys(S.accounts).forEach(function(aid){if(aid!==id&&S.accounts[aid].payroll)setDoc('accounts',aid,Object.assign({},S.accounts[aid],{payroll:false}))});
   setDoc('accounts',id,{name:name,kind:val('a-kind'),opening:op,asOf:asof,inTotal:$('#a-in').checked,payroll:payroll,earmarks:ems,order:old?old.order:Date.now(),bg:old&&old.bg?old.bg:null});
-  closeModal();toast(old?'Saved':name+' added');
+  if(old){closeModal();toast('Saved')}else showSuccess(name+' account added successfully.');
 }
 function deleteAccount(btn){
   var id=acctCtx.id;
@@ -1148,7 +1192,8 @@ function submitGoal(){
   if(!n)return formErr('Enter a goal name.','g-name');
   if(t==null)return formErr('Enter a target greater than zero.','g-target');
   if(sv==null)return formErr('Saved so far must be a number, like 0 or 1,500.','g-saved');
-  var id=goalCtx.id||uid(),old=S.goals[id];setDoc('goals',id,{name:n,target:t,saved:sv,order:old?old.order:Date.now()});closeModal();toast(old?'Saved':'Goal added');
+  var id=goalCtx.id||uid(),old=S.goals[id];setDoc('goals',id,{name:n,target:t,saved:sv,order:old?old.order:Date.now()});
+  if(old){closeModal();toast('Saved')}else showSuccess('Savings goal added successfully.');
 }
 function openContrib(id){
   var g=S.goals[id];if(!g)return;goalCtx={id:id};
@@ -1159,7 +1204,8 @@ function submitContrib(){
   if(a==null)return formErr('Enter an amount greater than zero.','c-amt');
   var take=radio('ca')==='take';if(take&&a>g.saved+0.004)return formErr('Only '+money(g.saved)+' is saved in this goal.','c-amt');
   var ng=Object.assign({},g,{saved:r2(Math.max(0,g.saved+(take?-a:a)))});setDoc('goals',goalCtx.id,ng);closeModal();
-  toast(ng.saved>=ng.target&&g.saved<g.target?'Goal reached: '+g.name:'Saved · '+money(ng.saved)+' of '+money(ng.target));
+  if(take)toast(ng.saved>=ng.target&&g.saved<g.target?'Goal reached: '+g.name:'Saved · '+money(ng.saved)+' of '+money(ng.target));
+  else showSuccess('Money added to '+g.name+'.');
 }
 /* ---------- backup ---------- */
 async function exportBackup(){
@@ -1180,8 +1226,8 @@ function readBackup(file){
       var clean={settings:normSettings(o.settings),accounts:{},months:{},tx:{},goals:{}};
       var payrollAssigned=false;
       Object.keys(o.accounts||{}).forEach(function(id){var a=o.accounts[id];if(a&&typeof a.name==='string'&&isFinite(a.opening)&&validDate(a.asOf)){var payroll=!!a.payroll&&!payrollAssigned;if(payroll)payrollAssigned=true;clean.accounts[id]={name:a.name.slice(0,40),kind:['bank','ewallet','cash'].indexOf(a.kind)>=0?a.kind:'bank',opening:Number(a.opening),asOf:a.asOf,inTotal:a.inTotal!==false,payroll:payroll,earmarks:(Array.isArray(a.earmarks)?a.earmarks:[]).filter(function(e){return e&&typeof e.label==='string'&&isFinite(e.amount)}).map(function(e){return{id:String(e.id||uid()),label:e.label.slice(0,40),amount:Number(e.amount)}}),order:Number(a.order)||0,bg:cleanBg(a.bg)}}});
-      Object.keys(o.months||{}).forEach(function(k){var m=o.months[k];if(validYM(k)&&m)clean.months[k]={income:(Array.isArray(m.income)?m.income:[]).filter(function(x){return x&&isFinite(x.amount)&&typeof x.label==='string'}).map(function(x){return{id:String(x.id||uid()),label:x.label.slice(0,40),kind:x.kind==='deduction'?'deduction':'income',amount:Number(x.amount),cutoff:String(x.cutoff)}}),items:(Array.isArray(m.items)?m.items:[]).filter(function(x){return x&&isFinite(x.amount)&&typeof x.name==='string'&&['needs','wants','savings'].indexOf(x.group)>=0}).map(function(x){return{id:String(x.id||uid()),name:x.name.slice(0,60),amount:Number(x.amount),group:x.group,cutoff:String(x.cutoff),paid:!!x.paid,paidOn:x.paid&&validDate(x.paidOn)?x.paidOn:null,account:clean.accounts[x.account]?x.account:''}})}});
-      Object.keys(o.tx||{}).forEach(function(id){var t=o.tx[id],transfer=t&&t.type==='transfer';if(t&&clean.accounts[t.account]&&isFinite(t.amount)&&validDate(t.date)&&((t.type==='deposit'||t.type==='withdraw')||transfer&&clean.accounts[t.toAccount]&&t.toAccount!==t.account))clean.tx[id]={account:t.account,toAccount:transfer?t.toAccount:'',type:t.type,amount:Number(t.amount),date:t.date,note:String(t.note||'').slice(0,80),bill:t.bill?String(t.bill):null,payrollIncome:typeof t.payrollIncome==='string'?t.payrollIncome:''}});
+      Object.keys(o.months||{}).forEach(function(k){var m=o.months[k];if(validYM(k)&&m)clean.months[k]={income:(Array.isArray(m.income)?m.income:[]).filter(function(x){return x&&isFinite(x.amount)&&typeof x.label==='string'}).map(function(x){return{id:String(x.id||uid()),label:x.label.slice(0,40),kind:x.kind==='deduction'?'deduction':'income',amount:Number(x.amount),cutoff:String(x.cutoff)}}),items:(Array.isArray(m.items)?m.items:[]).filter(function(x){return x&&isFinite(x.amount)&&typeof x.name==='string'&&['needs','wants','savings'].indexOf(x.group)>=0}).map(function(x){return{id:String(x.id||uid()),name:x.name.slice(0,60),amount:Number(x.amount),group:x.group,cutoff:String(x.cutoff),paid:!!x.paid,paidOn:x.paid&&validDate(x.paidOn)?x.paidOn:null,account:clean.accounts[x.account]?x.account:'',payTo:x.group==='savings'?'':(x.payTo==='cash'||clean.accounts[x.payTo]?String(x.payTo):'cash')}})}});
+      Object.keys(o.tx||{}).forEach(function(id){var t=o.tx[id],transfer=t&&t.type==='transfer';if(t&&clean.accounts[t.account]&&isFinite(t.amount)&&validDate(t.date)&&((t.type==='deposit'||t.type==='withdraw')||transfer&&clean.accounts[t.toAccount]&&t.toAccount!==t.account))clean.tx[id]={account:t.account,toAccount:transfer?t.toAccount:'',type:t.type,amount:Number(t.amount),date:t.date,note:String(t.note||'').slice(0,80),bill:t.bill?String(t.bill):null,payTo:t.payTo==='cash'||clean.accounts[t.payTo]?String(t.payTo):'',payrollIncome:typeof t.payrollIncome==='string'?t.payrollIncome:''}});
       Object.keys(o.goals||{}).forEach(function(id){var g=o.goals[id];if(g&&typeof g.name==='string'&&isFinite(g.target)&&isFinite(g.saved))clean.goals[id]={name:g.name.slice(0,50),target:Number(g.target),saved:Number(g.saved),order:Number(g.order)||0}});
       pendingImport=clean;
       openModal('<p>This backup has <b>'+Object.keys(clean.accounts).length+' account(s)</b>, <b>'+Object.keys(clean.months).length+' month(s)</b> and <b>'+Object.keys(clean.goals).length+' goal(s)</b>. Restoring replaces everything in your ledger now.</p><div class="acts" style="margin-top:12px"><button type="button" class="btn" data-act="close">Cancel</button><button type="button" class="btn pri" data-act="import-go">Replace my ledger</button></div>','Restore this backup?');
@@ -1247,6 +1293,7 @@ document.addEventListener('click',function(e){
     case 'copy-prev':copyPrev();break;
     case 'acct-add':openAccount();break;
     case 'acct-edit':openAccount(d.id);break;
+    case 'acct-transactions':openAccountTransactions(d.id);break;
     case 'acct-bg':openBg(d.id);break;
     case 'bg-upload':$('#bg-file').click();break;
     case 'bg-pick':bgCtx.sel=d.id==='none'?null:{type:'color',id:d.id};bgPreview();break;
@@ -1263,7 +1310,7 @@ document.addEventListener('click',function(e){
     case 'cut-add':
       var used=S.settings.cutoffs.map(function(c){return c.day}),day=[10,20,25,5,1,28].filter(function(x){return used.indexOf(x)<0})[0]||2,n=1;
       while(S.settings.cutoffs.some(function(c){return c.id==='c'+n}))n++;
-      S.settings.cutoffs.push({id:'c'+n,day:day});saveSettings();break;
+      S.settings.cutoffs.push({id:'c'+n,day:day});saveSettings();showSuccess('Cutoff added successfully.');break;
     case 'cut-del':
       if(cutoffUsed(d.id)){toast('That cutoff has income or bills in it. Move or delete them first.');break}
       S.settings.cutoffs=S.settings.cutoffs.filter(function(c){return c.id!==d.id});saveSettings();break;
@@ -1281,7 +1328,7 @@ document.addEventListener('submit',function(e){
   else if(f.dataset&&f.dataset.form==='cat'){
     e.preventDefault();var inp=f.querySelector('input'),v=inp.value.trim(),g=f.dataset.g;
     if(!v) return;if(S.settings.cats[g].some(function(x){return x.toLowerCase()===v.toLowerCase()})){toast('Already in the list');return}
-    S.settings.cats[g].push(v);saveSettings();
+    S.settings.cats[g].push(v);saveSettings();showSuccess(v+' category added successfully.');
   }
 });
 document.addEventListener('change',function(e){
