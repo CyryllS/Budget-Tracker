@@ -667,10 +667,10 @@ function allTx(){return Object.keys(S.tx).map(function(id){var t=S.tx[id];return
 function balanceAt(id,date){
   var a=S.accounts[id]; if(!a) return null;
   if(date&&date<a.asOf) return null;
-  var b=a.opening||0;
+  var b=a.opening||0,through=date||todayStr();
   allTx().forEach(function(t){
     if(t.date<a.asOf) return;
-    if(date&&t.date>date) return;
+    if(t.date>through) return;
     if(t.account===id)b+=t.type==='deposit'?t.amount:-t.amount;
     else if(t.type==='transfer'&&t.toAccount===id)b+=t.amount;
   });
